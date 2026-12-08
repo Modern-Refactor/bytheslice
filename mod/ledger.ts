@@ -3,6 +3,7 @@
 
 import type { EngineInterface } from 'claude-code'
 
+import { type Breath, parseLinesPaced, pacer } from './breathe.ts'
 import type { LedgerEvent, LedgerRow } from './types'
 
 export type { LedgerEvent, LedgerRow } from './types'
@@ -11,6 +12,8 @@ export const LEDGER_DIR = '.bytheslice'
 export const LEDGER_FILE = 'ledger.jsonl'
 /** Lines kept when the ledger outgrows one `$.fs.read` (4 MiB); the newest are kept. */
 export const TAIL_LINES = 20000
+/** The most one `$.fs.read` returns. */
+const READ_MAX = 4 * 1024 * 1024
 
 const EVENTS: ReadonlySet<string> = new Set<LedgerEvent>([
   'pie.started',
@@ -99,20 +102,31 @@ function isRow(value: unknown): value is LedgerRow {
   )
 }
 
+/** One ledger line as a row, or undefined for a torn or foreign line. */
+function rowOf(line: string): LedgerRow | undefined {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(line)
+  } catch {
+    return undefined
+  }
+  return isRow(parsed) ? parsed : undefined
+}
+
 /** Parses ledger text: a torn or foreign line is skipped, never thrown. */
 export function parseRows(text: string, sinceT = Number.NEGATIVE_INFINITY): LedgerRow[] {
   const rows: LedgerRow[] = []
   for (const line of text.split('\n')) {
     if (line.trim() === '') continue
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(line)
-    } catch {
-      continue
-    }
-    if (isRow(parsed) && parsed.t >= sinceT) rows.push(parsed)
+    const row = rowOf(line)
+    if (row !== undefined && row.t >= sinceT) rows.push(row)
   }
   return rows
+}
+
+/** `parseRows`, yielding to the hooks worker's event loop through `breathe` on long text. */
+export function parseRowsPaced(text: string, breathe: Breath): Promise<LedgerRow[]> {
+  return parseLinesPaced(text, rowOf, breathe)
 }
 
 async function cwdOf($: EngineInterface): Promise<string> {
@@ -219,8 +233,94 @@ export async function appendRow($: EngineInterface, row: LedgerInput): Promise<L
 }
 
 /**
+ * The ledger as the last read left it, per path: its size and mtime then, the
+ * rows of its whole lines, the text those lines took (its length, and its
+ * last characters, to know the file was only appended to since), and the rows
+ * of a last line with no newline yet. Every pulse reads the ledger several
+ * times (the board, the team, the touched files, the projection), so an
+ * unchanged file is not parsed again, and a grown one is parsed from where
+ * the last read stopped.
+ */
+type LedgerCache = {
+  path: string
+  size: number
+  mtimeMs: number
+  /** Characters of whole lines read; -1 after a tail read, which cannot be continued. */
+  chars: number
+  /** The last characters of those lines, matched against the next read. */
+  edge: string
+  rows: LedgerRow[]
+  rest: LedgerRow[]
+}
+
+const EDGE = 64
+
+let cache: LedgerCache | null = null
+
+/** The parse under way, keyed by path, size and mtime, so readers that start together share it. */
+let pending: { key: string; done: Promise<LedgerCache | null> } | null = null
+
+/** Forgets the cached rows, so the next read parses the file whole. */
+export function resetLedgerCache(): void {
+  cache = null
+  pending = null
+}
+
+/** Reads the ledger text: whole up to one read's 4 MiB, else its newest lines. */
+async function readText($: EngineInterface, path: string, size: number): Promise<{ text: string; isTail: boolean } | null> {
+  if (size <= READ_MAX) {
+    try {
+      return { text: await $.fs.read(path), isTail: false }
+    } catch {
+      // Too large after all, or unreadable: the tail below.
+    }
+  }
+  try {
+    const run = await $.process.run(['tail', '-n', String(TAIL_LINES), path], { timeoutMs: 5000 })
+    if (run.exitCode === 0) return { text: run.stdout, isTail: true }
+  } catch {
+    // Unreadable: no rows.
+  }
+  return null
+}
+
+/**
+ * Parses a read against the cached one: when the text still begins with the
+ * lines the cache read (same length up to a newline, same last characters),
+ * only what follows is parsed; otherwise the whole text is.
+ */
+async function parseRead(
+  was: LedgerCache | null,
+  read: { text: string; isTail: boolean },
+  at: { path: string; size: number; mtimeMs: number },
+  breathe: Breath,
+): Promise<LedgerCache> {
+  const { text, isTail } = read
+  const end = text.lastIndexOf('\n') + 1
+  const continues =
+    !isTail &&
+    was !== null &&
+    was.chars > 0 &&
+    end >= was.chars &&
+    text.charCodeAt(was.chars - 1) === 10 &&
+    text.slice(Math.max(0, was.chars - EDGE), was.chars) === was.edge
+  const from = continues ? was.chars : 0
+  const added = await parseRowsPaced(text.slice(from, end), breathe)
+  const rows = continues ? (added.length === 0 ? was.rows : was.rows.concat(added)) : added
+  return {
+    ...at,
+    chars: isTail ? -1 : end,
+    edge: text.slice(Math.max(0, end - EDGE), end),
+    rows,
+    rest: await parseRowsPaced(text.slice(end), breathe),
+  }
+}
+
+/**
  * Reads the ledger's rows, oldest first; missing gives `[]`. A file past one
  * read's 4 MiB is read from its newest lines. `sinceT` keeps rows at or after it.
+ * An unchanged file is served from the last read, and a grown one is parsed from
+ * where that read stopped; long parses yield, so the hooks worker stays responsive.
  */
 export async function readRows($: EngineInterface, opts: { sinceT?: number } = {}): Promise<LedgerRow[]> {
   let path: string
@@ -229,18 +329,42 @@ export async function readRows($: EngineInterface, opts: { sinceT?: number } = {
   } catch {
     return []
   }
-  let text: string | null = null
+  let size: number
+  let mtimeMs: number
   try {
-    text = await $.fs.read(path)
+    const stat = await $.fs.stat(path)
+    size = stat.size
+    mtimeMs = stat.mtimeMs
   } catch {
-    try {
-      if (await $.fs.exists(path)) {
-        const run = await $.process.run(['tail', '-n', String(TAIL_LINES), path], { timeoutMs: 5000 })
-        if (run.exitCode === 0) text = run.stdout
-      }
-    } catch {
-      text = null
-    }
+    if (cache?.path === path) cache = null
+    return []
   }
-  return text === null ? [] : parseRows(text, opts.sinceT)
+  const was = cache?.path === path ? cache : null
+  let now: LedgerCache | null = was !== null && was.size === size && was.mtimeMs === mtimeMs ? was : null
+  if (now === null) {
+    const key = `${path}\n${size}\n${mtimeMs}`
+    let shared = pending !== null && pending.key === key ? pending.done : null
+    if (shared === null) {
+      const done = (async () => {
+        const read = await readText($, path, size)
+        return read === null ? null : parseRead(was, read, { path, size, mtimeMs }, pacer($))
+      })()
+      pending = { key, done }
+      shared = done
+      void done.then(
+        parsed => {
+          if (pending?.done === done) pending = null
+          if (parsed !== null) cache = parsed
+        },
+        () => {
+          if (pending?.done === done) pending = null
+        },
+      )
+    }
+    now = await shared.catch(() => null)
+    if (now === null) return []
+  }
+  const rows = now.rest.length === 0 ? now.rows : now.rows.concat(now.rest)
+  const sinceT = opts.sinceT
+  return sinceT === undefined ? rows.slice() : rows.filter(row => row.t >= sinceT)
 }

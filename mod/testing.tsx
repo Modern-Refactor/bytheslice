@@ -5,6 +5,8 @@ import { mock } from 'claude-code/testing'
 import type { AgentInfo, AgentSpawnInput, On, RenderSurface, SessionSendResult, UiNotifyResult, UiPane } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 
+import { resetLedgerCache } from './ledger.ts'
+import { resetActivityCache } from './ledger-projection.ts'
 import { DEFAULT_ROLES, canonicalRole } from './policy.ts'
 
 export const START_MS = 1760000000000
@@ -106,7 +108,17 @@ export const ALL_DONE = [
 export const V4 = ['## Stage 1 - Foundations [x]', '## Stage 2 - Feature work [ ]', ''].join('\n')
 
 /** Every hook here stands for the engine: nothing sits beneath a plugin in a test. */
+/** A stand-in mtime for a test file: a hash of its text, so every change moves it. */
+function textStamp(text: string): number {
+  let hash = 0
+  for (let i = 0; i < text.length; i += 1) hash = (hash * 31 + text.charCodeAt(i)) >>> 0
+  return hash
+}
+
 export function stage(on: On, init: Partial<World> = {}) {
+  // The readers' caches are per module load, and every test stages a new world.
+  resetLedgerCache()
+  resetActivityCache()
   const world: World = {
     checklist: null,
     mtimeMs: 1,
@@ -175,7 +187,8 @@ export function stage(on: On, init: Partial<World> = {}) {
   on('fs.stat', (_$, e) => {
     const text = isChecklist(e.path) ? world.checklist : world.files[abs(e.path)] ?? null
     if (text === null) throw missing()
-    const mtimeMs = isChecklist(e.path) ? world.mtimeMs : 1
+    // A write moves a real file's mtime: here any change of the text does.
+    const mtimeMs = isChecklist(e.path) ? world.mtimeMs : 1 + textStamp(text)
     return { value: { kind: 'file' as const, size: text.length, mtimeMs, isLink: false } }
   })
   on('fs.exists', (_$, e) => ({
