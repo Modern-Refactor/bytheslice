@@ -13,7 +13,8 @@ import { checkDrift, checkSpawn, trackSpawn } from './checks-spawn.ts'
 import { pulseBoard, resetBoard, serveBoard } from './board.ts'
 import { clearPendingStart, guardStart, guardWork, isCommit, notePendingStart, pendingArg, resetClaims, serveClaimTool } from './claims-guard.ts'
 import { closeEndedStalls, closeOnReply, isOperatorReply, serveHitl } from './hitl.ts'
-import { startSession } from './ledger.ts'
+import { resetLedgerCache, startSession } from './ledger.ts'
+import { resetActivityCache } from './ledger-projection.ts'
 import { pollAgents, refreshLedger, startPulse } from './live.ts'
 import { notifyPiesReady } from './notify.ts'
 import { gate, isChecklistPath, isLimited, refresh, watchChecklist } from './projection.ts'
@@ -75,6 +76,8 @@ export const register: Register = on => {
       resetStrip()
       resetClaims()
       resetBoard()
+      resetLedgerCache()
+      resetActivityCache()
       // Awaited here, so the model has both tools listed by its first turn.
       await registerTools($).catch(() => undefined)
       await $.command

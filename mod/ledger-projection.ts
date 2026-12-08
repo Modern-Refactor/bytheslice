@@ -3,6 +3,7 @@
 
 import type { EngineInterface } from 'claude-code'
 
+import { parseLinesPaced, pacer } from './breathe.ts'
 import { canonicalRole } from './policy.ts'
 import type {
   ActivityRow,
@@ -88,17 +89,23 @@ function isActivity(value: unknown): value is ActivityRow {
   return typeof row.t === 'number' && Number.isFinite(row.t) && typeof row.ev === 'string'
 }
 
+/** One activity line as a row, or undefined for a torn line (most often the one being written) or a foreign one. */
+function activityOf(line: string): ActivityRow | undefined {
+  try {
+    const parsed: unknown = JSON.parse(line)
+    return isActivity(parsed) ? parsed : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Parses activity log text: a torn or foreign line is skipped. */
 export function parseActivity(text: string): ActivityRow[] {
   const rows: ActivityRow[] = []
   for (const line of text.split('\n')) {
     if (line.trim() === '') continue
-    try {
-      const parsed: unknown = JSON.parse(line)
-      if (isActivity(parsed)) rows.push(parsed)
-    } catch {
-      // A torn line, most often the one being written.
-    }
+    const row = activityOf(line)
+    if (row !== undefined) rows.push(row)
   }
   return rows
 }
@@ -142,11 +149,37 @@ export async function readActivity($: EngineInterface): Promise<ActivityRow[]> {
   const rows: ActivityRow[] = []
   for (const rotated of [true, false]) {
     try {
-      rows.push(...parseActivity(await $.fs.read(await activityPath($, rotated))))
+      rows.push(...(await readActivityFile($, await activityPath($, rotated))))
     } catch {
       // Missing: the kitchen log has not written here yet.
     }
   }
+  return rows
+}
+
+// Each activity file as its last read parsed it, by path, with the size and
+// mtime it had: the pulse reads both files every time the log moves, and the
+// rotated one (up to 2 MB) rarely changes.
+const activityCache = new Map<string, { size: number; mtimeMs: number; rows: ActivityRow[] }>()
+
+/** Forgets the cached activity, so the next read parses the files whole. */
+export function resetActivityCache(): void {
+  activityCache.clear()
+}
+
+/** One activity file's rows: from the cache while its size and mtime hold, else parsed again, yielding as it goes. */
+async function readActivityFile($: EngineInterface, path: string): Promise<ActivityRow[]> {
+  let stat: { size: number; mtimeMs: number }
+  try {
+    stat = await $.fs.stat(path)
+  } catch (error) {
+    activityCache.delete(path)
+    throw error
+  }
+  const was = activityCache.get(path)
+  if (was !== undefined && was.size === stat.size && was.mtimeMs === stat.mtimeMs) return was.rows
+  const rows = await parseLinesPaced(await $.fs.read(path), activityOf, pacer($))
+  activityCache.set(path, { size: stat.size, mtimeMs: stat.mtimeMs, rows })
   return rows
 }
 
@@ -366,18 +399,30 @@ function costBySlice(rows: readonly LedgerRow[]): Map<string, number> {
   return by
 }
 
+/** Groups rows by a key, keeping their order; a row with no key is left out. */
+function groupBy<T>(rows: readonly T[], key: (row: T) => string | number | undefined): Map<string | number, T[]> {
+  const out = new Map<string | number, T[]>()
+  for (const row of rows) {
+    const k = key(row)
+    if (k === undefined) continue
+    const list = out.get(k)
+    if (list === undefined) out.set(k, [row])
+    else list.push(row)
+  }
+  return out
+}
+
+/** One slice's view from its own ledger rows and its own activity rows (the caller groups them by slice). */
 function sliceView(
   pie: number,
   id: string,
   name: string,
   done: boolean,
-  rows: readonly LedgerRow[],
-  activity: readonly ActivityRow[],
+  own: readonly LedgerRow[],
+  acts: readonly ActivityRow[],
   live: readonly PassLiveAgent[],
   cost: Map<string, number>,
 ): PassSliceView {
-  const own = rows.filter(row => row.slice === id)
-  const acts = activity.filter(row => row.slice === id)
   const signals: Signal[] = []
   const latest = new Map<PassGate, PassVerdict>()
   const commits: string[] = []
@@ -473,13 +518,21 @@ export function projectLedger(
   const acts = dedupeActivity(activity)
   const live = liveAgents(acts, now)
   const cost = costBySlice(rows)
+  // Grouped once, so each slice reads only its own rows: the projection grows
+  // with the ledger, not with the ledger times the slices.
+  const rowsBySlice = groupBy(rows, row => row.slice)
+  const actsBySlice = groupBy(acts, row => row.slice)
+  const actsByPie = groupBy(acts, row => row.pie)
+  const none: never[] = []
   const pies = (checklist?.layout === 'pie' ? checklist.pies : []).map(pie => ({
     n: pie.n,
     name: pie.name,
     review: pie.review,
     done: pie.done,
-    slices: pie.slices.map(slice => sliceView(pie.n, slice.id, slice.name, slice.done, rows, acts, live, cost)),
-    ciFixLoop: ciFixLoops(acts, pie.n),
+    slices: pie.slices.map(slice =>
+      sliceView(pie.n, slice.id, slice.name, slice.done, rowsBySlice.get(slice.id) ?? none, actsBySlice.get(slice.id) ?? none, live, cost),
+    ),
+    ciFixLoop: ciFixLoops(actsByPie.get(pie.n) ?? none, pie.n),
   }))
   const views = pies.flatMap(pie => pie.slices)
   const open = pies.find(pie => pie.slices.some(slice => !slice.done))

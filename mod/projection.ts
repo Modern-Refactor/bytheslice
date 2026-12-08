@@ -115,6 +115,9 @@ async function now($: EngineInterface): Promise<number> {
 // The text the last refresh read, held in memory so the checkbox check can
 // apply an Edit to it on the hot path without reading the disk.
 let lastText: string | null = null
+// What that text parsed to: the board re-reads the checklist every pulse, and
+// an unchanged file (often 200 KB) is not parsed again.
+let lastParsed: PassChecklist | null = null
 
 /** The checklist text as the last refresh read it, or null before one (or with no file). */
 export function checklistText(): string | null {
@@ -127,8 +130,9 @@ export function checklistText(): string | null {
  */
 export async function refresh($: EngineInterface): Promise<PassChecklist | null> {
   const text = await readText($)
+  const parsed = text === null ? null : text === lastText && lastParsed !== null ? lastParsed : parseChecklist(text)
   lastText = text
-  const parsed = text === null ? null : parseChecklist(text)
+  lastParsed = parsed
   const branch = await readBranch($)
   const at = await now($)
   try {

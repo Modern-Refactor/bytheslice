@@ -16,6 +16,23 @@ All notable changes to **🍕 ByTheSlice** are tracked here, slice by slice. The
 
 ---
 
+## [7.2.1] - 2026-12-08
+
+**The Pass tools stop disappearing.** Long sessions in projects with a large ledger lost `bts_status`, `bts_claim`, `bts_board` and the rest mid-session, often with a running Bash killed at exit 137. Claude Code's hooks worker, shared by every plugin, judged itself wedged while the Pass was parsing the ledger, restarted, and unloaded the Pass for the rest of the session. The Pass now does a fraction of the work and never holds the worker long enough to be blamed.
+
+### Fixed
+
+- **The Pass yields to the hooks worker.** `mod/breathe.ts` adds a pacer that hands control back to the engine once 15 ms of work have passed, checked every 16 lines, so the worker keeps answering its heartbeat while the Pass parses. Ledger and activity parsing go through it.
+- **The ledger is parsed once, then only what was appended.** `readRows` keeps its last read per path: an unchanged ledger (same size and mtime) is served without a read, a grown one is parsed from where the last read stopped (checked by a newline and the last 64 characters, so a rewritten file is parsed whole), a torn last line is completed once its write lands, and readers that start together share one parse. Before, every pulse parsed the whole ledger four or more times.
+- **The activity log and the checklist are cached too.** `readActivity` re-reads only on a size or mtime change; the pulse parses the checklist again only when its text changed.
+- **The projection is indexed.** `projectLedger` groups rows and activity by slice and pie once, instead of filtering every row for every slice (Subgetr: 23 ms to 4 ms; the-underdog, 14,606 rows: 43 ms to 15 ms, before the worker's own slowdown).
+
+### Notes
+
+- The false "also building Slice N.M" collision warning seen in the same sessions was fixed in 6.7.1; sessions on 6.7.0 still show it. Update the plugin and start new sessions to pick up both fixes.
+
+---
+
 ## [7.2.0] - 2026-11-25
 
 **`/pizza-party` runs fully on its own.** The operator answers the interview once and reviews at the end. Technical calls are settled by the team; business calls get a reversible default at once and are weighed by a new Fable stand-in operator, then listed under **Your call** in the final report with how to change each one. Nothing mid-run pings the operator.
