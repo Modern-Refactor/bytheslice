@@ -237,6 +237,9 @@ export const register: Register = on => {
   // The operator's own reply in chat answers the items the model was told to ask
   // there; the prompt goes in unchanged and its words are never read or kept.
   on('prompt.submit', async ($, e, next) => {
+    // A Skill call that was refused never reached a post hook: its arguments must
+    // not stand in for a start the person now types (/sell-pie raises skill.prompt).
+    clearPendingStart()
     const entered = await next(e)
     if (entered.drop === undefined && isOperatorReply(e)) await closeOnReply($).catch(() => 0)
     return entered
@@ -353,6 +356,12 @@ export const register: Register = on => {
     const out = await next(e)
     const texts = findings.length === 0 ? [] : await reportAll($, findings).catch(() => [])
     return texts.length === 0 ? out : { ...out, additionalContext: [...(out.additionalContext ?? []), ...texts] }
+  }).catch(($, e, next) => next(e))
+  // A refused call reaches neither post hook: what PreToolUse held for it goes.
+  on('classic.PermissionDenied', async ($, e, next) => {
+    takeFindings(e.tool_use_id)
+    if (e.tool_name === 'Skill') clearPendingStart()
+    return next(e)
   }).catch(($, e, next) => next(e))
   // A failed or interrupted call records nothing and warns nothing; it still counts as the loop's activity.
   on('classic.PostToolUseFailure', async ($, e, next) => {

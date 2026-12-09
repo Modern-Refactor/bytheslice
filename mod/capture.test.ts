@@ -1,7 +1,9 @@
 // mod/capture.test.ts
 // Unit tests for event capture: baker skills, verdicts from tester and verifier, git results, main-loop usage and checklist flips.
 
+import type { On } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
 
 import { gitIntent, labelOf, parseVerdict, subjectOf } from './capture.ts'
 import { CHECKLIST_FIXTURE } from './fixtures/checklist.fixture.ts'
@@ -312,4 +314,29 @@ test('git intent, dispatch labels and commit subjects', () => {
   expect(labelOf('verify things')).toBeNull()
   expect(subjectOf('feat(pie-5): 5.2 task 1 ledger writer')).toEqual({ pie: 5, slice: '5.2' })
   expect(subjectOf('chore(release): 5.3.0')).toBeNull()
+})
+
+// A baker Skill call for Pie 6 that was refused after PreToolUse, then the start
+// the person types: which pie its pie.started row names.
+async function startAfterRefusal($: Engine, on: On, clear: 'denied' | 'prompt' | 'none') {
+  const { world, start } = stage(on, { checklist: CHECKLIST_FIXTURE })
+  engineLoops(on)
+  on('prompt.submit', (_$, e) => ({ text: e.text }))
+  on('tool.call', () => ({ deny: 'refused' }))
+  await start($)
+  await runTool($, { tool: 'Skill', skill: 'bytheslice:sell-pie', args: '6' })
+  if (clear === 'denied') {
+    await $.classic.PermissionDenied({ tool_name: 'Skill', tool_input: { skill: 'bytheslice:sell-pie', args: '6' }, tool_use_id: 'toolu_denied', reason: 'no' } as never)
+  }
+  if (clear === 'prompt') await $.prompt.submit({ text: '/sell-pie', origin: { kind: 'composer' }, command: { name: 'sell-pie', args: '' } } as never)
+  await $.skill.prompt({ skill: 'bytheslice:sell-pie', text: 'bake', frontmatter: {}, source: 'plugin' })
+  return rowsOf(world).find(row => row.ev === 'pie.started')?.pie
+}
+
+test('a refused baker Skill call leaves no arguments behind: PermissionDenied clears them', async ($, on) => {
+  expect(await startAfterRefusal($, on, 'denied')).toBe(5)
+})
+
+test('a refused baker Skill call leaves no arguments behind: the next prompt clears them', async ($, on) => {
+  expect(await startAfterRefusal($, on, 'prompt')).toBe(5)
 })

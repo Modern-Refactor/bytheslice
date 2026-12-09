@@ -285,6 +285,7 @@ export function stage(on: On, init: Partial<World> = {}) {
   on('classic.PreToolUse', () => ({}))
   on('classic.PostToolUse', () => ({}))
   on('classic.PostToolUseFailure', () => ({}))
+  on('classic.PermissionDenied', () => ({}))
   on('session.send', (_$, e) => {
     world.sent.push({ to: e.to, text: e.text })
     return world.sendResult
