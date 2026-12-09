@@ -3,7 +3,9 @@
 // plugin hop in flight for the whole tool run, which arms Claude Code's hooks
 // worker heartbeat; on macOS that heartbeat counts wall clock, so a long Bash on
 // a loaded machine got the Pass unloaded (7.2.2). Only the Pass's own bts_*
-// tools, which answer at once, may hook tool.call.
+// tools, which answer at once, may hook tool.call, each named by a plain string:
+// a regex filter is matched in the worker, so every tool call would go there
+// and stay in flight for its whole run.
 'use strict'
 
 const { test } = require('node:test')
@@ -20,7 +22,7 @@ function sources() {
     .map(name => ({ name, text: fs.readFileSync(path.join(MOD, name), 'utf8') }))
 }
 
-test('every tool.call hook names only a bts_* tool of the Pass', () => {
+test('every tool.call hook names only a bts_* tool of the Pass, as a plain string', () => {
   const found = []
   for (const { name, text } of sources()) {
     const re = /on\(\s*'tool\.call'\s*(,\s*\{([^}]*)\})?/g
@@ -29,7 +31,8 @@ test('every tool.call hook names only a bts_* tool of the Pass', () => {
       const filter = m[2] ?? ''
       const line = text.slice(0, m.index).split('\n').length
       const tools = filter.match(/'[^']*'|\/[^/]+\//g) ?? []
-      const ok = tools.length > 0 && tools.every(t => /bts_/.test(t))
+      // A plain string only: a regex filter is matched in the worker, so every call would wait there.
+      const ok = tools.length > 0 && tools.every(t => /^'mcp__bytheslice__bts_\w+'$/.test(t))
       if (!ok) found.push(`${name}:${line} ${m[0].replace(/\s+/g, ' ')}`)
     }
   }

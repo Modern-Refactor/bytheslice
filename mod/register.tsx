@@ -195,39 +195,42 @@ export const register: Register = on => {
     return ended
   }).catch(($, e, next) => next(e))
 
-  // Listed as mcp__<plugin>__<name>; the pattern also takes a prefixed plugin name a host may give.
-  on('tool.call', { tool: ['mcp__bytheslice__bts_status', /^mcp__\w*bytheslice\w*__bts_status$/] }, async ($, e) => ({ result: await serveStatus($, inputOf(e)) })).catch(() => ({
+  // Listed as mcp__<plugin>__<name>. Each filter names its tool as a plain
+  // string: the engine matches a string filter before it dispatches, while a
+  // regex filter sends every tool call to the hooks worker and keeps that hop
+  // in flight for the tool's whole run (arming the heartbeat, see judged above).
+  on('tool.call', { tool: 'mcp__bytheslice__bts_status' }, async ($, e) => ({ result: await serveStatus($, inputOf(e)) })).catch(() => ({
     result: 'The Pass status is unavailable right now; read docs/plans/00_master_checklist.md instead. Nothing was halted.',
   }))
 
-  on('tool.call', { tool: ['mcp__bytheslice__bts_note', /^mcp__\w*bytheslice\w*__bts_note$/] }, async ($, e) => ({ result: await serveNote($, inputOf(e)) })).catch(() => ({
+  on('tool.call', { tool: 'mcp__bytheslice__bts_note' }, async ($, e) => ({ result: await serveNote($, inputOf(e)) })).catch(() => ({
     result: 'not recorded: the Pass could not write the note. Nothing was halted.',
   }))
 
   // Read-only: the pie PR's evidence section from the shared ledger fold.
-  on('tool.call', { tool: ['mcp__bytheslice__bts_pr_body', /^mcp__\w*bytheslice\w*__bts_pr_body$/] }, async ($, e) => ({ result: await servePrBody($, inputOf(e)) })).catch(() => ({
+  on('tool.call', { tool: 'mcp__bytheslice__bts_pr_body' }, async ($, e) => ({ result: await servePrBody($, inputOf(e)) })).catch(() => ({
     result: 'bts_pr_body: the Pass could not build the evidence section; open the PR without it. Nothing was halted.',
   }))
 
   // A teammate's stand-in for ScheduleWakeup: arms one timer and answers at once.
-  on('tool.call', { tool: ['mcp__bytheslice__bts_wake', /^mcp__\w*bytheslice\w*__bts_wake$/] }, async ($, e) => ({
+  on('tool.call', { tool: 'mcp__bytheslice__bts_wake' }, async ($, e) => ({
     result: await serveWake($, inputOf(e), e.agentId),
   })).catch(() => ({
     result: 'not armed: the Pass could not arm that wake. Nothing was halted.',
   }))
 
   // Records a claim or a release and lists the other work on it; it never refuses the start.
-  on('tool.call', { tool: ['mcp__bytheslice__bts_claim', /^mcp__\w*bytheslice\w*__bts_claim$/] }, async ($, e) => ({ result: await serveClaimTool($, inputOf(e)) })).catch(() => ({
+  on('tool.call', { tool: 'mcp__bytheslice__bts_claim' }, async ($, e) => ({ result: await serveClaimTool($, inputOf(e)) })).catch(() => ({
     result: 'not recorded: the Pass could not record that claim; check git branch -a and open PRs by hand before cutting a branch. Nothing was halted.',
   }))
 
   // Read-only: the project board across every chat, worktree and branch.
-  on('tool.call', { tool: ['mcp__bytheslice__bts_board', /^mcp__\w*bytheslice\w*__bts_board$/] }, async ($, e) => ({ result: await serveBoard($, inputOf(e)) })).catch(() => ({
+  on('tool.call', { tool: 'mcp__bytheslice__bts_board' }, async ($, e) => ({ result: await serveBoard($, inputOf(e)) })).catch(() => ({
     result: 'Project board unavailable right now; bts_status and bts_claim still list other work on the active pie. Nothing was halted.',
   }))
 
   // Records and notifies, then returns at once: the skill's own HITL flow (ask in chat and stop) is what waits.
-  on('tool.call', { tool: ['mcp__bytheslice__bts_hitl', /^mcp__\w*bytheslice\w*__bts_hitl$/] }, async ($, e) => ({ result: await serveHitl($, inputOf(e)) })).catch(() => ({
+  on('tool.call', { tool: 'mcp__bytheslice__bts_hitl' }, async ($, e) => ({ result: await serveHitl($, inputOf(e)) })).catch(() => ({
     result: 'not recorded: the Pass could not record that HITL item; ask the operator in chat anyway. Nothing was halted.',
   }))
 
