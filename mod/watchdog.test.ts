@@ -6,7 +6,7 @@ import type { AgentInfo } from 'claude-code'
 
 import { CHECKLIST_FIXTURE } from './fixtures/checklist.fixture.ts'
 import { DEFAULT_WATCHDOG, budgetMs, readPolicy } from './policy.ts'
-import { CWD, START_MS, agentCall, bashResult, endSession, engineLoops, rowsOf, spawn, stage } from './testing.tsx'
+import { CWD, START_MS, agentCall, bashResult, endSession, engineLoops, rowsOf, spawn, stage, runTool } from './testing.tsx'
 import type { PassSeen, PassWatchdog } from './types'
 import { SCAN_MS, reconcileSeen, scanAgents } from './watchdog.ts'
 
@@ -166,7 +166,7 @@ test('a subagent tool call stamps its loop and returns what next gave; the main 
   await clock.advance(3000)
   await agentCall($, 'd1', { tool: 'Bash', command: 'ls' })
   // A main-loop call (no agentId) stamps nothing.
-  await $.tool.call({ tool: 'Bash', command: 'ls' })
+  await runTool($, { tool: 'Bash', command: 'ls' })
   // The tick at 60 s sees idle at exactly 20 s (not past it); the tick at 90 s flags, idle counted from the 40 s stamp.
   await clock.set(START_MS + 3 * SCAN_MS)
   const rows = stalledRows(world)

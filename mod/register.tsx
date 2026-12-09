@@ -6,7 +6,8 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { drawBand, hintProps, pushStatus } from './band.tsx'
 import { captureBash, captureEdit, captureSkill, captureTurn, markSpawn, recordDoneFlips } from './capture.ts'
-import { primeChecks, reportToModel, trackGit, trackSkill, warnResult } from './checks.ts'
+import { primeChecks, reportAll, reportToModel, trackGit, trackSkill } from './checks.ts'
+import type { Finding } from './checks.ts'
 import { checkFileWrite, checkPush } from './checks-checklist.ts'
 import { checkCommitOnMain, checkFixSpawn, countFix, raiseFixCap } from './checks-git.ts'
 import { checkDrift, checkSpawn, trackSpawn } from './checks-spawn.ts'
@@ -51,15 +52,89 @@ async function reload($: EngineInterface): Promise<boolean> {
 const inputOf = (e: unknown): Record<string, unknown> =>
   e !== null && typeof e === 'object' ? (e as Record<string, unknown>) : {}
 
-export const register: Register = on => {
-  // Registered first, so it sees every tool call: a subagent's call stamps its
-  // loop's last activity for the watchdog (at most once per 5 seconds), and the
-  // call goes on unchanged.
-  on('tool.call', async ($, e, next) => {
-    await stamp($, e.agentId).catch(() => false)
-    return next(e)
-  }).catch(($, e, next) => next(e))
+// The Pass never wraps a built-in tool in tool.call. A wrapper stays in flight
+// for the whole tool run, and while a plugin hop is in flight the engine's hooks
+// worker heartbeat is armed: on macOS it counts wall clock, so a long Bash on a
+// loaded machine (one missed answer for 5 seconds) got the Pass unloaded as
+// "it crashed the hooks worker". Every tool is read in two short hops instead:
+// PreToolUse judges the call, PostToolUse (or PostToolUseFailure) records what
+// it did, and the warnings judged before wait here, by tool_use_id, between them.
+const judged = new Map<string, Finding[]>()
+const JUDGED_MAX = 64
 
+function holdFindings(id: unknown, findings: Finding[]): void {
+  if (typeof id !== 'string' || id === '' || findings.length === 0) return
+  judged.set(id, findings)
+  // A call that never reaches PostToolUse (refused, or the session stopped) leaves its entry: keep the newest only.
+  while (judged.size > JUDGED_MAX) judged.delete(judged.keys().next().value as string)
+}
+
+function takeFindings(id: unknown): Finding[] {
+  if (typeof id !== 'string') return []
+  const found = judged.get(id) ?? []
+  judged.delete(id)
+  return found
+}
+
+const textOf = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
+
+/** Before a built-in tool runs: the checks that judge the call, from atoms only. Nothing is refused. */
+async function judgeCall($: EngineInterface, e: Record<string, unknown>): Promise<Finding[]> {
+  const tool = e.tool
+  if (tool === 'Edit' || tool === 'Write') {
+    const path = e.file_path
+    return [
+      ...(await checkFileWrite($, e).catch(() => [])),
+      // Other work on the pie, checked at the first write of a stretch of work (a resumed session included).
+      ...(isChecklistPath(path) ? [] : await guardWork($, { path }).catch(() => [])),
+    ]
+  }
+  if (tool === 'Bash') {
+    const command = textOf(e.command)
+    return [
+      ...(await checkCommitOnMain($, command).catch(() => [])),
+      ...(await checkPush($, command).catch(() => [])),
+      ...(isCommit(command) ? await guardWork($).catch(() => []) : []),
+    ]
+  }
+  if (tool === 'Skill') notePendingStart(e.skill, e.args)
+  return []
+}
+
+/** After a built-in tool answered without error: what it did lands in the ledger. */
+async function recordCall($: EngineInterface, name: unknown, input: Record<string, unknown>, response: unknown, agentId: string | undefined): Promise<void> {
+  const ran = { result: response }
+  if (name === 'Edit' || name === 'Write') {
+    const path = input.file_path
+    if (isChecklistPath(path)) {
+      if (!(await isLimited($))) await reload($).catch(() => false)
+    } else if ((await captureEdit($, { file_path: path, agentId }, name, ran).catch(() => null)) !== null) {
+      // Observe only: the path and the role that edited it, never the content.
+      await refreshTouchedSoon($).catch(() => null)
+    }
+    return
+  }
+  if (name === 'Bash') {
+    // The git result is read after the command ran; the command's own output is never kept.
+    const command = textOf(input.command)
+    const rows = await captureBash($, command, ran).catch(() => [])
+    if (rows.length > 0) markTouched()
+    await trackGit($, command, rows).catch(() => undefined)
+    return
+  }
+  if (name === 'Skill') {
+    // In a teammate's loop the start is that teammate's: its pie, its address on the rows.
+    const skill = input.skill
+    const arg = input.args
+    await trackSkill($, skill).catch(() => null)
+    const baker = await teammateOf($, agentId).catch(() => null)
+    const checked = await guardStart($, skill, agentId ?? null, { teammatePie: baker?.pie ?? null, arg }).catch(() => null)
+    await captureSkill($, skill, baker ? { teammateId: baker.teammateId, pie: baker.pie } : null, arg, (checked?.lines.length ?? 0) > 0).catch(() => [])
+    if (baker) await refreshTeam($, { force: true }).catch(() => null)
+  }
+}
+
+export const register: Register = on => {
   // A loop's turn start stamps it at once (a teammate's running time counts
   // from it); a teammate's also refreshes the roster, which shows it running.
   on('turn.start', async ($, e, next) => {
@@ -118,38 +193,6 @@ export const register: Register = on => {
     stopWakes()
     if (e.reason === 'clear' && !(await isLimited($))) await startWatchdog($).catch(() => undefined)
     return ended
-  }).catch(($, e, next) => next(e))
-
-  // Checks judge before the call from atoms only and add any warning to what the
-  // model reads after the result. Nothing is refused.
-  on('tool.call', { tool: ['Edit', 'Write'] }, async ($, e, next) => {
-    const findings = [
-      ...(await checkFileWrite($, e).catch(() => [])),
-      // Other work on the pie, checked at the first write of a stretch of work (a resumed session included).
-      ...(isChecklistPath(e.file_path) ? [] : await guardWork($, { path: e.file_path }).catch(() => [])),
-    ]
-    const ran = await next(e)
-    if (isChecklistPath(e.file_path)) {
-      if (!(await isLimited($))) await reload($).catch(() => false)
-    } else if ((await captureEdit($, e, e.tool, ran).catch(() => null)) !== null) {
-      // Observe only: the path and the role that edited it, never the content.
-      await refreshTouchedSoon($).catch(() => null)
-    }
-    return warnResult($, ran, findings)
-  }).catch(($, e, next) => next(e))
-
-  // The git result is read after the command ran and returned as it came, a warning added at most.
-  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    const findings = [
-      ...(await checkCommitOnMain($, e.command).catch(() => [])),
-      ...(await checkPush($, e.command).catch(() => [])),
-      ...(isCommit(e.command) ? await guardWork($).catch(() => []) : []),
-    ]
-    const ran = await next(e)
-    const rows = await captureBash($, e.command, ran).catch(() => [])
-    if (rows.length > 0) markTouched()
-    if (ran.deny === undefined && ran.isError !== true) await trackGit($, e.command, rows).catch(() => undefined)
-    return warnResult($, ran, findings)
   }).catch(($, e, next) => next(e))
 
   // Listed as mcp__<plugin>__<name>; the pattern also takes a prefixed plugin name a host may give.
@@ -242,26 +285,6 @@ export const register: Register = on => {
     return prompt
   }).catch(($, e, next) => next(e))
 
-  // In a teammate's loop the start is that teammate's: its pie, its address on the rows.
-  on('tool.call', { tool: 'Skill' }, async ($, e, next) => {
-    const arg = (e as { args?: unknown }).args
-    notePendingStart(e.skill, arg)
-    let ran: Awaited<ReturnType<typeof next>>
-    try {
-      ran = await next(e)
-    } finally {
-      clearPendingStart()
-    }
-    if (ran.deny === undefined && ran.isError !== true) {
-      await trackSkill($, e.skill).catch(() => null)
-      const baker = await teammateOf($, e.agentId).catch(() => null)
-      const checked = await guardStart($, e.skill, e.agentId ?? null, { teammatePie: baker?.pie ?? null, arg }).catch(() => null)
-      await captureSkill($, e.skill, baker ? { teammateId: baker.teammateId, pie: baker.pie } : null, arg, (checked?.lines.length ?? 0) > 0).catch(() => [])
-      if (baker) await refreshTeam($, { force: true }).catch(() => null)
-    }
-    return ran
-  }).catch(($, e, next) => next(e))
-
   // Observe only: a teammate going idle and a teammate's task done land in the
   // ledger once next let them happen (a settings hook beneath may keep the
   // teammate working, or refuse the completion: then nothing is recorded).
@@ -309,12 +332,30 @@ export const register: Register = on => {
     await relay($, 'SubagentStart', inputOf(e)).catch(() => 0)
     return next(e)
   }).catch(($, e, next) => next(e))
+  // Checks judge before the call and add any warning to what the model reads
+  // after the result; nothing is refused, and the call goes on unchanged.
   on('classic.PreToolUse', async ($, e, next) => {
     await relay($, 'PreToolUse', inputOf(e)).catch(() => 0)
+    holdFindings(e.tool_use_id, await judgeCall($, inputOf(e)).catch(() => []))
     return next(e)
   }).catch(($, e, next) => next(e))
   on('classic.PostToolUse', async ($, e, next) => {
     await relay($, 'PostToolUse', inputOf(e)).catch(() => 0)
+    const agentId = textOf(e.agent_id) || undefined
+    // A subagent's call stamps its loop's last activity for the watchdog (at most once per 5 seconds).
+    await stamp($, agentId).catch(() => false)
+    const findings = takeFindings(e.tool_use_id)
+    if (e.tool_name === 'Skill') clearPendingStart()
+    await recordCall($, e.tool_name, inputOf(e.tool_input), e.tool_response, agentId).catch(() => undefined)
+    const out = await next(e)
+    const texts = findings.length === 0 ? [] : await reportAll($, findings).catch(() => [])
+    return texts.length === 0 ? out : { ...out, additionalContext: [...(out.additionalContext ?? []), ...texts] }
+  }).catch(($, e, next) => next(e))
+  // A failed or interrupted call records nothing and warns nothing; it still counts as the loop's activity.
+  on('classic.PostToolUseFailure', async ($, e, next) => {
+    await stamp($, textOf(e.agent_id) || undefined).catch(() => false)
+    takeFindings(e.tool_use_id)
+    if (e.tool_name === 'Skill') clearPendingStart()
     return next(e)
   }).catch(($, e, next) => next(e))
   on('classic.Stop', async ($, e, next) => {

@@ -281,6 +281,10 @@ export function stage(on: On, init: Partial<World> = {}) {
     return { value: world.notifyResult }
   })
   on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
+  // Core beneath the classic tool hooks: no settings hook answers.
+  on('classic.PreToolUse', () => ({}))
+  on('classic.PostToolUse', () => ({}))
+  on('classic.PostToolUseFailure', () => ({}))
   on('session.send', (_$, e) => {
     world.sent.push({ to: e.to, text: e.text })
     return world.sendResult
@@ -382,7 +386,34 @@ export async function hitl($: Engine, input: Record<string, unknown>): Promise<s
  * types leave out.
  */
 export function agentCall($: Engine, agentId: string, input: { tool: string } & Record<string, unknown>) {
-  return $.tool.call({ ...input, agentId } as never)
+  return runTool($, { ...input, agentId })
+}
+
+let toolUses = 0
+
+/**
+ * Runs a built-in tool call as core does around it: the call (PreToolUse with
+ * its envelope inside it), then PostToolUse with its response, or
+ * PostToolUseFailure when it answered an error. A refused call stops after the
+ * tool. Resolves the tool's result with the PostToolUse context in `context`,
+ * as the model reads it after the result.
+ */
+export async function runTool($: Engine, input: { tool: string } & Record<string, unknown>) {
+  toolUses += 1
+  const tool_use_id = `toolu_test_${toolUses}`
+  const { agentId, ...call } = input
+  const { tool, ...args } = call
+  // The engine raises PreToolUse inside the call, with the envelope.
+  const ran = await $.tool.call({ ...input, tool_use_id } as never)
+  if (ran.deny !== undefined) return ran
+  const base = { tool_name: tool, tool_input: args, tool_use_id, ...(typeof agentId === 'string' ? { agent_id: agentId } : {}) }
+  if (ran.isError === true) {
+    await $.classic.PostToolUseFailure({ ...base, error: String(ran.text ?? 'error') } as never)
+    return ran
+  }
+  const post = await $.classic.PostToolUse({ ...base, tool_response: ran.result } as never)
+  const context = [...(ran.context ?? []), ...(post.additionalContext ?? [])]
+  return context.length === 0 ? ran : { ...ran, context }
 }
 
 /** Ends the session as the person leaving does (or with another reason). */

@@ -4,7 +4,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { CHECKLIST_FIXTURE } from './fixtures/checklist.fixture.ts'
-import { LEDGER, agentCall, engineLoops, ledgerLine, ledgerText, paneTarget, rowsOf, spawn, stage } from './testing.tsx'
+import { LEDGER, agentCall, engineLoops, ledgerLine, ledgerText, paneTarget, rowsOf, spawn, stage, runTool } from './testing.tsx'
 import { parseNumstat, relativePath, touchedOf } from './touched.ts'
 import type { LedgerRow } from './types'
 
@@ -83,8 +83,8 @@ test('an edit becomes one row of path, agent id, role and tool, and never its co
   await start($)
   await spawn($, 'bytheslice:implementer', 'P5 S5.1 build: pane')
   await agentCall($, 'impl-1', { tool: 'Edit', file_path: '/repo/mod/a.ts', old_string: 'OLD SECRET', new_string: 'NEW SECRET' })
-  await $.tool.call({ tool: 'Write', file_path: '/repo/mod/b.ts', content: 'WRITTEN SECRET' })
-  await $.tool.call({ tool: 'Write', file_path: '/tmp/outside.ts', content: 'x' })
+  await runTool($, { tool: 'Write', file_path: '/repo/mod/b.ts', content: 'WRITTEN SECRET' })
+  await runTool($, { tool: 'Write', file_path: '/tmp/outside.ts', content: 'x' })
   const edits = rowsOf(world).filter(row => row.ev === 'edit')
   expect(edits.map(row => [row.slice, row.aid ?? null, row.data])).toEqual([
     ['5.1', 'impl-1', { path: 'mod/a.ts', aid: 'impl-1', agent: 'implementer', tool: 'Edit' }],

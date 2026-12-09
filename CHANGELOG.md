@@ -16,6 +16,21 @@ All notable changes to **🍕 ByTheSlice** are tracked here, slice by slice. The
 
 ---
 
+## [7.2.2] - 2026-12-08
+
+**The Pass tools survive a loaded Mac.** 7.2.1 cut the Pass's own work, yet on a machine running at a load average of 100 to 400 the tools still dropped about 80 minutes in. The cause was how the Pass watched tool calls, not how much it did. It wrapped every tool call in a `tool.call` hook, so a Pass hop stayed in flight for the whole run of every Bash, Edit, Write and Skill call, and while a hop is in flight Claude Code's hooks worker heartbeat is armed. On macOS that heartbeat counts wall clock, not processor time (the processor read is Linux only), so one missed answer for 5 seconds anywhere inside a long Bash on a swapping machine was a "wedged" verdict. The Pass was the only mod in flight, so it was blamed ("resumed"), unloaded with its `bts_*` tools, and the running Bash was killed at exit 137.
+
+### Fixed
+
+- **No tool call is wrapped any more.** The Pass reads built-in tools in two short hops: `classic.PreToolUse` judges the call (commit on main, push checks, checklist and plan writes, other work on the pie, a baker skill's start arguments) and `classic.PostToolUse` records what it did (git rows, edits, baker starts) and hands the warnings to the model as additional context. A failed call reaches `classic.PostToolUseFailure`, which records nothing. Warnings wait between the two by `tool_use_id`. The watchdog's activity stamp moved to the end of each call. Shown on Claude Code 2.1.335 at load 72 to 236: a probe that wraps Bash and stalls during it is unloaded and its Bash dies at exit 137; the same probe observing through PreToolUse keeps running and the Bash finishes.
+- **One pulse at a time.** The five-second pulse skips a tick while the previous one still runs, so a slow pulse on a loaded machine no longer stacks work on the hooks worker.
+
+### Notes
+
+- `mod/testing.tsx` gains `runTool`, which plays core's order around a built-in tool (the call with PreToolUse inside it, then PostToolUse or PostToolUseFailure); tests that drove the old wrappers call it.
+
+---
+
 ## [7.2.1] - 2026-12-08
 
 **The Pass tools stop disappearing.** Long sessions in projects with a large ledger lost `bts_status`, `bts_claim`, `bts_board` and the rest mid-session, often with a running Bash killed at exit 137. Claude Code's hooks worker, shared by every plugin, judged itself wedged while the Pass was parsing the ledger, restarted, and unloaded the Pass for the rest of the session. The Pass now does a fraction of the work and never holds the worker long enough to be blamed.

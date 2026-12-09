@@ -4,7 +4,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { CHECKLIST_FIXTURE } from './fixtures/checklist.fixture.ts'
-import { bashResult, endTurn, engineLoops, spawn, stage } from './testing.tsx'
+import { bashResult, endTurn, engineLoops, spawn, stage, runTool } from './testing.tsx'
 import { rowKey, toastText } from './toasts.ts'
 import type { LedgerRow } from './types'
 
@@ -24,12 +24,12 @@ for (const surface of SURFACES) {
     const { world, clock } = stage(on, { checklist: CHECKLIST_FIXTURE })
     on('tool.call', () => bashResult({ push: { branch: 'pie-5-the-pass' } }))
     await $.session.start({ cwd: '/repo', surface, isInteractive: true })
-    await $.tool.call({ tool: 'Bash', command: 'git push' })
+    await runTool($, { tool: 'Bash', command: 'git push' })
     // A second row at the same moment by the same session is the same row.
-    await $.tool.call({ tool: 'Bash', command: 'git push' })
+    await runTool($, { tool: 'Bash', command: 'git push' })
     expect(world.toasts).toEqual(['Pushed pie-5-the-pass'])
     await clock.advance(1000)
-    await $.tool.call({ tool: 'Bash', command: 'git push' })
+    await runTool($, { tool: 'Bash', command: 'git push' })
     expect(world.toasts).toEqual(['Pushed pie-5-the-pass', 'Pushed pie-5-the-pass'])
   })
 }
@@ -43,7 +43,7 @@ test('a failed verdict toasts once; a passing one and plain commits stay quiet',
   await endTurn($, '{"overall": "fail", "fix_targets": ["implementer | a.ts | x"]}', 'agent-v')
   await spawn($, 'bytheslice:slice-verifier', 'P5 S5.1 verify: b')
   await endTurn($, '{"overall": "pass", "fix_targets": []}', 'agent-w')
-  await $.tool.call({ tool: 'Bash', command: 'git commit -m x' })
+  await runTool($, { tool: 'Bash', command: 'git commit -m x' })
   expect(world.toasts).toEqual(['Slice 5.1 slice-verifier failed · 1 fix target'])
 })
 

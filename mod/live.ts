@@ -97,7 +97,12 @@ export async function startPulse($: EngineInterface, afterPoll?: () => Promise<u
   pulse?.cancel()
   let seen = await activityMtime($)
   try {
+    // One pulse at a time: on a loaded machine a pulse can outlast the period,
+    // and ticks that stacked up would only add work to the hooks worker.
+    let busy = false
     pulse = $.clock.every(PULSE_MS, () => {
+      if (busy) return
+      busy = true
       void (async () => {
         await pollAgents($)
         if (afterPoll) await afterPoll().catch(() => undefined)
@@ -105,7 +110,11 @@ export async function startPulse($: EngineInterface, afterPoll?: () => Promise<u
         if (mark === seen) return
         seen = mark
         await refreshLedger($)
-      })().catch(() => undefined)
+      })()
+        .catch(() => undefined)
+        .finally(() => {
+          busy = false
+        })
     })
   } catch {
     pulse = null

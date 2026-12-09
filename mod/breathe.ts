@@ -1,12 +1,15 @@
 // mod/breathe.ts
 // Keeps the Pass off the hooks worker's thread for long. Every mod shares one
-// hooks worker, and the engine pings it once a second: when the worker spends
-// 5 s of processor time without answering, the engine calls it wedged, blames
-// the plugin whose code is on the thread, replaces the worker (killing the
-// session's running Bash commands) and can unload the blamed plugin for the
-// rest of the session, its bts tools with it. Memory pressure stretches the
-// same work many times over, so long parses here yield to the event loop
-// between short steps, and the ping is answered between them.
+// hooks worker, and while a plugin hop is in flight the engine pings it once a
+// second: when the worker goes 5 s without answering (processor time on Linux,
+// wall clock on macOS, where the engine cannot read a thread's processor time),
+// the engine calls it wedged, blames the plugin whose code is on the thread or
+// last resumed, replaces the worker (killing the session's running Bash
+// commands) and can unload the blamed plugin for the rest of the session, its
+// bts tools with it. Memory pressure stretches the same work many times over,
+// so long parses here yield to the event loop between short steps, and the
+// ping is answered between them. The register module keeps hops short for the
+// same reason: no tool call is wrapped, so no hop spans a tool's run.
 
 import type { EngineInterface } from 'claude-code'
 
