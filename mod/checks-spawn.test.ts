@@ -27,7 +27,7 @@ test('an opus verifier warns model-policy; the spawn returns what next gave, mod
   expect(started).toEqual({ model: 'claude-opus-5-5', agentId: 'v1' })
   expect(asked).toBe('opus')
   expect(warnsOf(world)).toEqual([['model-policy', '5.3']])
-  expect(world.toasts[0]).toContain('Pass model-policy · Slice 5.3: slice-verifier was spawned on opus; the role table allows sonnet.')
+  expect(world.toasts[0]).toBe('ByTheSlice: Agent spawned off the model table · Slice 5.3 (details: /pass checks)')
   expect(notesOf(session)).toEqual([
     'The Pass warning (model-policy): slice-verifier was spawned on opus; the role table allows sonnet. The spawn went ahead on the model it named. Nothing was blocked.',
   ])
@@ -88,7 +88,7 @@ test('a reviewer prompt past 20,000 characters warns builder-context; an impleme
   await spawn($, 'bytheslice:code-reviewer', 'P5 S5.3 review: task 1', { prompt: 'x'.repeat(20001) })
   await spawn($, 'bytheslice:implementer', 'P5 S5.3 build: task 1', { prompt: `files_changed ${'y'.repeat(30000)}` })
   expect(warnsOf(world)).toEqual([['builder-context', '5.3']])
-  expect(world.toasts[0]).toContain('it runs 20001 characters, past 20000')
+  expect(world.toasts[0]).toContain('Tester prompt has builder context')
 })
 
 test('code-reviewer and its retired names: the builder output is expected, the builder chat is builder context', () => {

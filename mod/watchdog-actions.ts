@@ -48,7 +48,7 @@ export function stallNote(stall: StallFacts): string {
 export function stallToast(stall: StallFacts, slice: string | null): string {
   const where = slice === null ? '' : ` · Slice ${slice}`
   const who = stall.teammateId ? `teammate ${stall.teammateId}` : `${stall.role} ${stall.aid}`
-  return `Pass watchdog${where}: ${who} stalled, running ${minutes(stall.runningMs)}, idle ${minutes(stall.idleMs)}. Nothing was stopped.`
+  return `ByTheSlice: ${who} stalled${where}, idle ${minutes(stall.idleMs)} (details: Pass pane)`
 }
 
 /** The HITL question a repeat stall raises. */

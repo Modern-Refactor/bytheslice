@@ -366,7 +366,7 @@ test('a report writes one warn row and one toast, and the same key repeats only 
   expect(Object.keys((row?.data ?? {}) as object).sort()).toEqual(['code', 'text'])
   expect(JSON.stringify(row)).not.toContain('git commit -m one')
   expect(world.toasts).toHaveLength(1)
-  expect(world.toasts[0]?.startsWith('Pass commit-on-main: A git commit ran')).toBe(true)
+  expect(world.toasts[0] === 'ByTheSlice: Commit or push on main (details: /pass checks)').toBe(true)
   await clock.advance(61000)
   await $.tool.call({ tool: 'Bash', command: 'git commit -m three' })
   expect(warnsOf(world)).toHaveLength(2)

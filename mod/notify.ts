@@ -16,7 +16,8 @@ export const NOTIFIED_KEEP = 200
 export const FALLBACK_TOAST_MS = 10000
 /** How much of a question a notification body or a toast carries. */
 export const BODY_MAX = 300
-const TOAST_MAX = 240
+/** A fallback toast stays short enough to read whole; the inbox holds the full question. */
+const TOAST_MAX = 110
 
 /** The four categories that halt a ByTheSlice loop until the operator answers. */
 export const BLOCKING_CATEGORIES: ReadonlySet<string> = new Set([
@@ -50,7 +51,7 @@ export function isBlocking(item: Pick<NotifyItem, 'category' | 'asked'>): boolea
 /** The toast a HITL item shows when no native notification carried it. */
 export function hitlToast(item: Pick<NotifyItem, 'category' | 'question' | 'slice'>): string {
   const where = item.slice === undefined ? '' : ` · Slice ${item.slice}`
-  return cutLine(`HITL ${item.category}${where}: ${item.question}`, TOAST_MAX)
+  return cutLine(`ByTheSlice needs you${where}: ${item.question}`, TOAST_MAX)
 }
 
 function toast($: EngineInterface, text: string): void {

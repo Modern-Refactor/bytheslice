@@ -66,8 +66,8 @@ test('the clock moving 31 seconds past the threshold flags within one tick: a ro
   expect(rows).toHaveLength(1)
   expect(rows[0]).toMatchObject({ pie: 5, slice: '5.5', aid: 'd1', agent: 'bytheslice:code-explorer' })
   expect(rows[0]?.data).toEqual({ aid: 'd1', role: 'code-explorer', runningMs: 60000, idleMs: 60000, n: 1 })
-  expect(world.toasts.filter(text => text.startsWith('Pass watchdog'))).toEqual([
-    'Pass watchdog · Slice 5.5: code-explorer d1 stalled, running 1 minute, idle 1 minute. Nothing was stopped.',
+  expect(world.toasts.filter(text => text.includes('stalled'))).toEqual([
+    'ByTheSlice: code-explorer d1 stalled · Slice 5.5, idle 1 minute (details: Pass pane)',
   ])
   expect(notesOf(session)).toEqual([
     'The Pass watchdog: agent code-explorer d1 has been running 1 minute with no tool activity for 1 minute; consider checking it, sending it a message, or stopping it. Nothing was stopped.',

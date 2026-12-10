@@ -5,6 +5,7 @@ import { expect, test } from 'claude-code/testing'
 import type { RenderSurface } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 
+import { TOAST_HEADLINES } from './checks.ts'
 import { CHECKLIST_FIXTURE } from './fixtures/checklist.fixture.ts'
 import {
   ACTIVITY,
@@ -128,7 +129,7 @@ for (const surface of SURFACES) {
       expect(await seed.act($)).toBe(true)
       expect(warnsOf(world).filter(([code]) => code === seed.code)).toHaveLength(1)
       expect(warnsOf(world)).toHaveLength(1)
-      expect(world.toasts.filter(text => text.startsWith(`Pass ${seed.code}`))).toHaveLength(1)
+      expect(world.toasts.filter(text => text.startsWith(`ByTheSlice: ${TOAST_HEADLINES[seed.code]}`))).toHaveLength(1)
     })
   }
 }

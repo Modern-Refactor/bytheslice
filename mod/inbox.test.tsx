@@ -94,7 +94,7 @@ for (const surface of SURFACES) {
     const answer = JSON.parse(await hitl($, { category: 'destructive_operation', question: 'Drop the staging table?', slice: '5.5' })) as { notify: string }
     expect(answer.notify).toBe('not sent: no-surface (toast shown)')
     expect(world.notifies).toHaveLength(1)
-    expect(world.toasts).toEqual(['HITL destructive_operation · Slice 5.5: Drop the staging table?'])
+    expect(world.toasts).toEqual(['ByTheSlice needs you · Slice 5.5: Drop the staging table?'])
     expect(evs(world, 'hitl.raised')[0]?.data).toMatchObject({ notify: { isSent: false, reason: 'no-surface' } })
   })
 }

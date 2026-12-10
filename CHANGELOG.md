@@ -16,6 +16,14 @@ All notable changes to **🍕 ByTheSlice** are tracked here, slice by slice. The
 
 ---
 
+## [7.2.3] - 2026-12-10
+
+### Changed
+
+- **Pass toasts read in one glance.** A check warning used to toast its whole explanation (up to 240 characters), which the desktop toast clipped mid-sentence. Each warning code now toasts a short fixed headline and where to read the rest (`ByTheSlice: Commit or push on main (details: /pass checks)`); the full text still goes to the ledger, the pane, `/pass checks` and the model. The stall toast and the HITL fallback toast are shortened the same way.
+
+---
+
 ## [7.2.1] - 2026-12-08
 
 **The Pass tools stop disappearing.** Long sessions in projects with a large ledger lost `bts_status`, `bts_claim`, `bts_board` and the rest mid-session, often with a running Bash killed at exit 137. Claude Code's hooks worker, shared by every plugin, judged itself wedged while the Pass was parsing the ledger, restarted, and unloaded the Pass for the rest of the session. The Pass now does a fraction of the work and never holds the worker long enough to be blamed.

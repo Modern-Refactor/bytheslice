@@ -31,7 +31,6 @@ export const WARN_TOAST_MS = 8000
 /** How often the band's warning style is checked for expiry. */
 export const WARN_SWEEP_MS = 15000
 export const REPORTED_KEEP = 200
-const TOAST_MAX = 240
 
 /** The ByTheSlice skills whose start the Pass tracks (the same list hooks/lib/checklist.sh detects). */
 export const SKILLS: ReadonlySet<string> = new Set([
@@ -79,12 +78,33 @@ export function modelText(finding: Finding): string {
   return `The Pass warning (${finding.code}): ${finding.text} Nothing was blocked.`
 }
 
-/** The toast line for a finding: its code, its slice and its text, cut short. */
+/** The toast headline for each check code: a few words, so the whole toast fits in its window. */
+export const TOAST_HEADLINES: Readonly<Record<string, string>> = {
+  'builder-context': 'Tester prompt has builder context',
+  'checkbox-without-tester': 'Slice ticked without a tester pass',
+  'checkbox-without-verdict': 'Slice ticked without a verifier pass',
+  'commit-on-main': 'Commit or push on main',
+  'fix-loop-cap': 'Fix loop at its cap',
+  'gate-teamified': 'Gate started as a teammate',
+  'model-drift': 'Agent ran on an unexpected model',
+  'model-policy': 'Agent spawned off the model table',
+  'plan-write-during-bake': 'Slice plan edited mid-bake',
+  'push-slice-done-unverified': 'Pushed a slice without a verifier pass',
+  'session-collision': 'Another session is on this pie',
+}
+
+/** Where the full warning text is read: the toast only names the problem. */
+export const TOAST_DETAIL = 'details: /pass checks'
+
+/**
+ * The toast line for a finding: a short headline, its slice, and where the
+ * full text lives. The full text goes to the ledger, the pane, `/pass checks`
+ * and the model, never the toast, which clips after a few lines.
+ */
 export function toastText(finding: Finding): string {
+  const headline = TOAST_HEADLINES[finding.code] ?? `Pass warning: ${finding.code.replace(/-/g, ' ')}`
   const where = finding.slice === undefined ? '' : ` · Slice ${finding.slice}`
-  const line = `Pass ${finding.code}${where}: ${finding.text}`
-  const chars = Array.from(line)
-  return chars.length <= TOAST_MAX ? line : `${chars.slice(0, TOAST_MAX - 1).join('').trimEnd()}…`
+  return `ByTheSlice: ${headline}${where} (${TOAST_DETAIL})`
 }
 
 async function nowOf($: EngineInterface): Promise<number> {

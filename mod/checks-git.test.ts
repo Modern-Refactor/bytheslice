@@ -29,7 +29,7 @@ test('the fourth fix-attempter spawn on a slice warns and still returns a model;
   const fourth = await spawn($, 'bytheslice:fix-attempter', 'P5 S5.1 fix: attempt 4')
   expect(fourth).toEqual({ model: 'sonnet', agentId: 'f4' })
   expect(warnsOf(world)).toEqual([['fix-loop-cap', '5.1']])
-  expect(world.toasts[0]).toContain("fix-attempter attempt 4 of cap 3 on Slice 5.1; only the operator's explicit reply at the HITL raises it")
+  expect(world.toasts[0]).toBe('ByTheSlice: Fix loop at its cap · Slice 5.1 (details: /pass checks)')
 })
 
 test('a fourth fix spawn adds exactly one HITL inbox item, asked in chat; a fifth adds none', async ($, on) => {
@@ -162,7 +162,7 @@ test('ci-fix-attempter has its own per-pie counter of 3 rounds', async ($, on) =
   const fourth = await spawn($, 'bytheslice:ci-fix-attempter', 'CI round 4')
   expect(fourth.agentId).toBe('c4')
   expect(warnsOf(world)).toEqual([['fix-loop-cap', null]])
-  expect(world.toasts[0]).toContain('ci-fix-attempter round 4 of cap 3 on Pie 5')
+  expect(world.toasts[0]).toBe('ByTheSlice: Fix loop at its cap (details: /pass checks)')
 })
 
 test('a commit on a feature branch is silent', async ($, on) => {

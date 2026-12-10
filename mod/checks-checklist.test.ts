@@ -41,7 +41,7 @@ test('a flip without a verdict warns once and the edit still returns its result'
   expect(ran.context?.[0]).toContain('Slice 5.1 was marked [x] with no slice-verifier verdict in the ledger')
   expect(warnsOf(world)).toEqual([['checkbox-without-verdict', '5.1']])
   expect(world.toasts).toHaveLength(1)
-  expect(world.toasts[0]?.startsWith('Pass checkbox-without-verdict · Slice 5.1:')).toBe(true)
+  expect(world.toasts[0] === 'ByTheSlice: Slice ticked without a verifier pass · Slice 5.1 (details: /pass checks)').toBe(true)
   // The same flip again inside a minute reports nothing more.
   const again = await $.tool.call(tick51)
   expect(again.result).toEqual(EDITED)

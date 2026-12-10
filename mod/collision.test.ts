@@ -114,7 +114,7 @@ test('a /sell-pie start on that pie writes its claim and tells the model to rais
   expect((warn?.data as Record<string, unknown>).code).toBe('session-collision')
   expect(String((warn?.data as Record<string, unknown>).text)).toContain('PR 251 open')
   expect(String((warn?.data as Record<string, unknown>).text)).toContain('raise a destructive_operation HITL')
-  expect(world.toasts.some(t => t.startsWith('Pass session-collision'))).toBe(true)
+  expect(world.toasts.some(t => t.startsWith('ByTheSlice: Another session is on this pie'))).toBe(true)
 })
 
 test('bts_claim records the goal and lists the conflicts; over: true records the takeover; release lets go', async ($, on) => {
