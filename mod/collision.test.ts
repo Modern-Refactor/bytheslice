@@ -4,7 +4,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { isCommit } from './claims-guard.ts'
-import { CONFIG, LEDGER, SESSION, START_MS, engineLoops, rowsOf, stage, status } from './testing.tsx'
+import { CONFIG, LEDGER, SESSION, START_MS, engineLoops, rowsOf, stage, status, runTool } from './testing.tsx'
 import type { World } from './testing.tsx'
 
 // Named as a session lists it, so this file runs against a Pass without claims too (and fails there on what it asserts).
@@ -173,7 +173,7 @@ test('a merge-per-slice conductor on main starting /sell-pie 23 claims Pie 23, n
   engineLoops(on)
   on('tool.call', () => ({ result: {} }))
   await start($)
-  await $.tool.call({ tool: 'Skill', skill: 'bytheslice:sell-pie', args: '23' })
+  await runTool($, { tool: 'Skill', skill: 'bytheslice:sell-pie', args: '23' })
   const claims = rowsOf(world).filter(r => r.sid === SESSION && r.ev === 'claim')
   expect(claims.map(r => [r.pie, r.slice ?? null])).toEqual([
     [23, null],
@@ -185,12 +185,12 @@ test('a session resumed from a plain message is checked at its first edit, and t
   const { world, start } = incident(on)
   on('tool.call', () => ({ result: 'edited' }))
   await start($)
-  const ran = await $.tool.call({ tool: 'Edit', file_path: '/repo/src/media.ts', old_string: 'a', new_string: 'b' })
+  const ran = await runTool($, { tool: 'Edit', file_path: '/repo/src/media.ts', old_string: 'a', new_string: 'b' })
   expect((ran.context ?? []).some(text => text.includes('The Pass warning (session-collision): other work is already on Pie 23'))).toBe(true)
   expect(rowsOf(world).some(r => r.ev === 'warn' && (r.data as Record<string, unknown>).code === 'session-collision')).toBe(true)
   // Within the half hour the next edit reads nothing again.
   const before = world.runs.length
-  await $.tool.call({ tool: 'Edit', file_path: '/repo/src/media.ts', old_string: 'b', new_string: 'c' })
+  await runTool($, { tool: 'Edit', file_path: '/repo/src/media.ts', old_string: 'b', new_string: 'c' })
   expect(world.runs.slice(before).some(argv => argv.includes('--source'))).toBe(false)
 })
 
@@ -212,7 +212,7 @@ test('the skill prompt a Skill tool call raises takes that call arguments, so th
     return { result: {} }
   })
   await start($)
-  await $.tool.call({ tool: 'Skill', skill: 'bytheslice:sell-pie', args: '23' })
+  await runTool($, { tool: 'Skill', skill: 'bytheslice:sell-pie', args: '23' })
   const mine = rowsOf(world).filter(r => r.sid === SESSION && (r.ev === 'claim' || r.ev === 'pie.started' || r.ev === 'slice.started'))
   expect(mine.every(r => r.pie === 23)).toBe(true)
   expect(mine.filter(r => r.ev === 'claim')).toHaveLength(2)
@@ -234,7 +234,7 @@ test('/sell-slice 23.1 is not stopped by another session working only on 23.2', 
   engineLoops(on)
   on('tool.call', () => ({ result: {} }))
   await start($)
-  await $.tool.call({ tool: 'Skill', skill: 'bytheslice:sell-slice', args: '23.1' })
+  await runTool($, { tool: 'Skill', skill: 'bytheslice:sell-slice', args: '23.1' })
   const claims = rowsOf(world).filter(r => r.sid === SESSION && r.ev === 'claim')
   expect(claims.map(r => [r.slice, (r.data as Record<string, unknown>).contested ?? false])).toEqual([['23.1', false]])
   expect(rowsOf(world).some(r => r.ev === 'warn')).toBe(false)
@@ -278,9 +278,9 @@ test('a session with no claim gets no collision warning, however many sessions e
   world.files[LEDGER] = `${lines.join('\n')}\n`
   on('tool.call', () => ({ result: 'edited' }))
   await start($)
-  const first = await $.tool.call({ tool: 'Edit', file_path: '/repo/.github/workflows/ci.yml', old_string: 'a', new_string: 'b' })
+  const first = await runTool($, { tool: 'Edit', file_path: '/repo/.github/workflows/ci.yml', old_string: 'a', new_string: 'b' })
   expect(collisionNotes(first)).toEqual([])
-  const second = await $.tool.call({ tool: 'Write', file_path: '/repo/scripts/run.sh', content: 'echo' })
+  const second = await runTool($, { tool: 'Write', file_path: '/repo/scripts/run.sh', content: 'echo' })
   expect(collisionNotes(second)).toEqual([])
   expect(rowsOf(world).some(r => r.ev === 'warn' && (r.data as Record<string, unknown>).code === 'session-collision')).toBe(false)
   expect((await status($)).includes('Other work on Pie 23')).toBe(false)
@@ -303,7 +303,7 @@ test('two live sessions that both claim one slice still get the warning, once, w
   world.store['strip-ended:/repo:chat-gone'] = START_MS - HOUR
   on('tool.call', () => ({ result: 'edited' }))
   await start($)
-  const first = await $.tool.call({ tool: 'Edit', file_path: '/repo/src/media.ts', old_string: 'a', new_string: 'b' })
+  const first = await runTool($, { tool: 'Edit', file_path: '/repo/src/media.ts', old_string: 'a', new_string: 'b' })
   const notes = collisionNotes(first)
   expect(notes).toHaveLength(1)
   expect(notes[0]).toContain('other work is already on Pie 23: (Slice 23.1 is also being built by another session (chat-c) on branch main')
@@ -313,7 +313,7 @@ test('two live sessions that both claim one slice still get the warning, once, w
   // Past the half hour the work is read again, but the same warning is not said twice.
   await clock.advance(31 * 60000)
   world.store['strip:/repo:chat-c'] = { pie: 23, slice: '23.1', status: 'building', branch: 'main', t: START_MS + 30 * 60000 }
-  const again = await $.tool.call({ tool: 'Edit', file_path: '/repo/src/media.ts', old_string: 'b', new_string: 'c' })
+  const again = await runTool($, { tool: 'Edit', file_path: '/repo/src/media.ts', old_string: 'b', new_string: 'c' })
   expect(collisionNotes(again)).toEqual([])
   expect(rowsOf(world).filter(r => r.ev === 'warn' && (r.data as Record<string, unknown>).code === 'session-collision')).toHaveLength(1)
 })
@@ -328,10 +328,10 @@ test('a session on its own pie branch under merge-per-slice is not a collision: 
   world.files[LEDGER] = `${row(SESSION, START_MS - 10 * DAY, 'claim', null, { branch: OWN, worktree: '/repo', goal: 'one pie branch, one PR' })}\n`
   on('tool.call', () => ({ result: 'done' }))
   await start($)
-  const wrote = await $.tool.call({ tool: 'Write', file_path: '/repo/src/domains.ts', content: 'x' })
+  const wrote = await runTool($, { tool: 'Write', file_path: '/repo/src/domains.ts', content: 'x' })
   expect(collisionNotes(wrote)).toEqual([])
   await clock.advance(31 * 60000)
-  const committed = await $.tool.call({ tool: 'Bash', command: 'git commit -m "feat(pie-23): 23.2 task 1 warming"' })
+  const committed = await runTool($, { tool: 'Bash', command: 'git commit -m "feat(pie-23): 23.2 task 1 warming"' })
   expect(collisionNotes(committed)).toEqual([])
   expect(rowsOf(world).some(r => r.ev === 'warn' && (r.data as Record<string, unknown>).code === 'session-collision')).toBe(false)
   const text = await status($)
@@ -355,14 +355,14 @@ test('only calls that touch the pie are checked: not another branch, not a file 
   // A merge on another feature branch is not Pie 23's work.
   world.branch = 'feat/unified-content-gallery'
   await start($)
-  expect(collisionNotes(await $.tool.call({ tool: 'Edit', file_path: '/repo/src/gallery.ts', old_string: 'a', new_string: 'b' }))).toEqual([])
-  expect(collisionNotes(await $.tool.call({ tool: 'Bash', command: 'git commit --no-edit' }))).toEqual([])
+  expect(collisionNotes(await runTool($, { tool: 'Edit', file_path: '/repo/src/gallery.ts', old_string: 'a', new_string: 'b' }))).toEqual([])
+  expect(collisionNotes(await runTool($, { tool: 'Bash', command: 'git commit --no-edit' }))).toEqual([])
   // Back on main: a PR body written outside the worktree is not checked, an edit inside it is.
   world.branch = 'main'
-  await $.tool.call({ tool: 'Bash', command: 'git switch main' })
+  await runTool($, { tool: 'Bash', command: 'git switch main' })
   await clock.advance(31 * 60000)
-  expect(collisionNotes(await $.tool.call({ tool: 'Write', file_path: '/tmp/pr-body.md', content: 'Pie 30' }))).toEqual([])
-  const inside = collisionNotes(await $.tool.call({ tool: 'Edit', file_path: '/repo/src/media.ts', old_string: 'a', new_string: 'b' }))
+  expect(collisionNotes(await runTool($, { tool: 'Write', file_path: '/tmp/pr-body.md', content: 'Pie 30' }))).toEqual([])
+  const inside = collisionNotes(await runTool($, { tool: 'Edit', file_path: '/repo/src/media.ts', old_string: 'a', new_string: 'b' }))
   expect(inside).toHaveLength(1)
   expect(inside[0]).toContain('Slice 23.1 is also being built by another session (chat-c)')
 })

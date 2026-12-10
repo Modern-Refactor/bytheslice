@@ -7,7 +7,7 @@ import { boxMarks, flipsOf, judgeFlips, judgePlanWrite, judgePush } from './chec
 import { parseChecklist } from './checklist.ts'
 import { CHECKLIST_FIXTURE } from './fixtures/checklist.fixture.ts'
 import { projectLedger } from './ledger-projection.ts'
-import { HEAD, LEDGER, activeAt52, bashResult, engineLoops, ledgerLine, ledgerText, rowsOf, stage, warnsOf } from './testing.tsx'
+import { HEAD, LEDGER, activeAt52, bashResult, engineLoops, ledgerLine, ledgerText, rowsOf, stage, warnsOf, runTool } from './testing.tsx'
 import type { LedgerRow } from './types'
 
 const CHECKLIST = 'docs/plans/00_master_checklist.md'
@@ -33,7 +33,7 @@ test('a flip without a verdict warns once and the edit still returns its result'
   const { world, start } = stage(on, { checklist: CHECKLIST_FIXTURE })
   on('tool.call', () => ({ result: EDITED }))
   await start($)
-  const ran = await $.tool.call(tick51)
+  const ran = await runTool($, tick51)
   expect(ran.deny).toBeUndefined()
   expect(ran.result).toEqual(EDITED)
   expect(ran.context).toHaveLength(1)
@@ -43,7 +43,7 @@ test('a flip without a verdict warns once and the edit still returns its result'
   expect(world.toasts).toHaveLength(1)
   expect(world.toasts[0]?.startsWith('Pass checkbox-without-verdict · Slice 5.1:')).toBe(true)
   // The same flip again inside a minute reports nothing more.
-  const again = await $.tool.call(tick51)
+  const again = await runTool($, tick51)
   expect(again.result).toEqual(EDITED)
   expect(again.context).toBeUndefined()
   expect(warnsOf(world)).toHaveLength(1)
@@ -54,7 +54,7 @@ test('a flip with a slice-verifier pass at a matching HEAD is silent', async ($,
   world.files[LEDGER] = ledgerText([verifier('5.1', 'pass', HEAD)])
   on('tool.call', () => ({ result: EDITED }))
   await start($)
-  const ran = await $.tool.call(tick51)
+  const ran = await runTool($, tick51)
   expect(ran.result).toEqual(EDITED)
   expect(ran.context).toBeUndefined()
   expect(warnsOf(world)).toEqual([])
@@ -66,10 +66,10 @@ test('a stale HEAD (a pass at an older sha) and a failed verdict both warn, with
   world.files[LEDGER] = ledgerText([verifier('5.1', 'pass', OLD_HEAD), verifier('5.2', 'fail', HEAD)])
   on('tool.call', () => ({ result: EDITED }))
   await start($)
-  const stale = await $.tool.call(tick51)
+  const stale = await runTool($, tick51)
   expect(stale.deny).toBeUndefined()
   expect(stale.context?.[0]).toContain(`with its slice-verifier pass at 0123456, not at HEAD ${HEAD.slice(0, 7)}`)
-  const failed = await $.tool.call({
+  const failed = await runTool($, {
     tool: 'Edit',
     file_path: CHECKLIST,
     old_string: '### Slice 5.2 - Ledger and status tool [ ]',
@@ -88,7 +88,7 @@ test('a UI slice wants a slice-tester pass too; an infrastructure slice does not
   world.files[LEDGER] = ledgerText([verifier('7.1', 'pass', HEAD)])
   on('tool.call', () => ({ result: EDITED }))
   await start($)
-  const ran = await $.tool.call({ tool: 'Edit', file_path: CHECKLIST, old_string: '7.1 - Order screen [ ]', new_string: '7.1 - Order screen [x]' })
+  const ran = await runTool($, { tool: 'Edit', file_path: CHECKLIST, old_string: '7.1 - Order screen [ ]', new_string: '7.1 - Order screen [x]' })
   expect(ran.context?.[0]).toContain('checkbox-without-tester')
   expect(ran.context?.[0]).toContain('a frontend slice wants one')
   expect(warnsOf(world)).toEqual([['checkbox-without-tester', '7.1']])
@@ -99,7 +99,7 @@ test('a UI slice with both passes at HEAD flips silently', async ($, on) => {
   world.files[LEDGER] = ledgerText([tester('7.1', 'pass'), verifier('7.1', 'pass', HEAD, 2)])
   on('tool.call', () => ({ result: EDITED }))
   await start($)
-  await $.tool.call({ tool: 'Edit', file_path: CHECKLIST, old_string: '### Slice 7.1 - Order screen [ ]', new_string: '### Slice 7.1 - Order screen [x]' })
+  await runTool($, { tool: 'Edit', file_path: CHECKLIST, old_string: '### Slice 7.1 - Order screen [ ]', new_string: '### Slice 7.1 - Order screen [x]' })
   expect(warnsOf(world)).toEqual([])
 })
 
@@ -108,12 +108,12 @@ test('a whole-file Write that ticks a slice is judged too, and a failed edit rep
   let fail = true
   on('tool.call', () => (fail ? { isError: true as const, result: 'old_string not found', text: 'old_string not found' } : { result: EDITED }))
   await start($)
-  const errored = await $.tool.call(tick51)
+  const errored = await runTool($, tick51)
   expect(errored.isError).toBe(true)
   expect(warnsOf(world)).toEqual([])
   fail = false
   const content = CHECKLIST_FIXTURE.replace(tick51.old_string, tick51.new_string)
-  const ran = await $.tool.call({ tool: 'Write', file_path: CHECKLIST, content })
+  const ran = await runTool($, { tool: 'Write', file_path: CHECKLIST, content })
   expect(ran.result).toEqual(EDITED)
   expect(warnsOf(world)).toEqual([['checkbox-without-verdict', '5.1']])
 })
@@ -123,7 +123,7 @@ test('a mid-slice push (HEAD a commit of the open slice) is silent', async ($, o
   world.files[LEDGER] = ledgerText([ledgerLine(1, 'commit', '5.2', { sha: HEAD, branch: 'pie-5-the-pass' })])
   on('tool.call', () => bashResult())
   await start($)
-  const mid = await $.tool.call({ tool: 'Bash', command: 'git push origin pie-5-the-pass' })
+  const mid = await runTool($, { tool: 'Bash', command: 'git push origin pie-5-the-pass' })
   expect(mid.result).toEqual(bashResult().result)
   expect(mid.context).toBeUndefined()
   expect(warnsOf(world)).toEqual([])
@@ -134,7 +134,7 @@ test('a push of a slice marked done without a pass at HEAD warns and still runs'
   world.files[LEDGER] = ledgerText([ledgerLine(1, 'commit', '5.1', { sha: HEAD, branch: 'pie-5-the-pass' })])
   on('tool.call', () => bashResult())
   await start($)
-  const pushed = await $.tool.call({ tool: 'Bash', command: 'git push' })
+  const pushed = await runTool($, { tool: 'Bash', command: 'git push' })
   expect(pushed.result).toEqual(bashResult().result)
   expect(pushed.context?.[0]).toContain('push-slice-done-unverified')
   expect(pushed.context?.[0]).toContain('This push carries Slice 5.1, marked [x] with no slice-verifier verdict in the ledger')
@@ -150,7 +150,7 @@ test('a push of a done slice verified at HEAD, or off a pie branch, is silent', 
   ])
   on('tool.call', () => bashResult())
   await start($)
-  await $.tool.call({ tool: 'Bash', command: 'git push' })
+  await runTool($, { tool: 'Bash', command: 'git push' })
   expect(warnsOf(world)).toEqual([])
   const done = projectLedger(
     [{ v: 1, t: 1, sid: 's', ev: 'commit', pie: 5, slice: '5.1', data: { sha: HEAD } } as LedgerRow],
@@ -169,16 +169,16 @@ test('a plan write warns during sell-slice, and is silent under cook-pizzas and 
   await start($)
   const plan = { tool: 'Write' as const, file_path: '/repo/docs/plans/stage_53_pass_checks.md', content: '# plan' }
   await $.skill.prompt({ skill: 'bytheslice:cook-pizzas', text: 'plan', frontmatter: {}, source: 'plugin' })
-  const quiet = await $.tool.call(plan)
+  const quiet = await runTool($, plan)
   expect(quiet.context).toBeUndefined()
   // sell-pie appends build notes to stage files by design: silent.
   await $.skill.prompt({ skill: 'bytheslice:sell-pie', text: 'bake', frontmatter: {}, source: 'plugin' })
-  const baking = await $.tool.call({ ...plan, content: '# plan\n\n## Build notes\n' })
+  const baking = await runTool($, { ...plan, content: '# plan\n\n## Build notes\n' })
   expect(baking.result).toEqual({})
   expect(baking.context).toBeUndefined()
   expect(warnsOf(world)).toEqual([])
   await $.skill.prompt({ skill: 'bytheslice:sell-slice', text: 'sell', frontmatter: {}, source: 'plugin' })
-  const loud = await $.tool.call(plan)
+  const loud = await runTool($, plan)
   expect(loud.result).toEqual({})
   expect(loud.context?.[0]).toContain('(plan-write-during-bake): docs/plans/stage_53_pass_checks.md changed while sell-slice runs')
   expect(warnsOf(world)).toEqual([['plan-write-during-bake', null]])

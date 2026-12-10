@@ -6,7 +6,7 @@ import { expect, test } from 'claude-code/testing'
 import { parseChecklist } from './checklist.ts'
 import { CHECKLIST_FIXTURE } from './fixtures/checklist.fixture.ts'
 import { activePie, activeSlice, allDone, counts, isChecklistPath, isOlder, WATCH_MS } from './projection.ts'
-import { ALL_DONE, stage } from './testing.tsx'
+import { ALL_DONE, stage, runTool } from './testing.tsx'
 
 test('the active pie is the first with an open slice', () => {
   const c = parseChecklist(CHECKLIST_FIXTURE)
@@ -117,7 +117,7 @@ test('an Edit of the checklist refreshes after the edit runs and returns the eng
     return { result: { filePath: 'docs/plans/00_master_checklist.md' } }
   })
   await start($)
-  const result = await $.tool.call({
+  const result = await runTool($, {
     tool: 'Edit',
     file_path: 'docs/plans/00_master_checklist.md',
     old_string: '[ ]',
@@ -136,6 +136,6 @@ test('an Edit of any other file leaves the projection alone', async ($, on) => {
   })
   await start($)
   const before = world.statuses.length
-  await $.tool.call({ tool: 'Write', file_path: 'README.md', content: 'x' })
+  await runTool($, { tool: 'Write', file_path: 'README.md', content: 'x' })
   expect(world.statuses).toHaveLength(before)
 })

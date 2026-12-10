@@ -5,7 +5,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { CHECKLIST_FIXTURE } from './fixtures/checklist.fixture.ts'
 import { ANSWER_LABEL } from './rail.tsx'
-import { LEDGER, START_MS, bandTarget, hitl, ledgerLine, ledgerText, paneTarget, rowsOf, stage } from './testing.tsx'
+import { LEDGER, START_MS, bandTarget, hitl, ledgerLine, ledgerText, paneTarget, rowsOf, stage, runTool } from './testing.tsx'
 import { HITL_TITLE, PIE_TITLE, isBlocking, piesReady } from './notify.ts'
 import { parseChecklist } from './checklist.ts'
 
@@ -120,7 +120,7 @@ test('the last slice of a pie flipping to done sends Pie N is ready once', async
   })
   await start($)
   for (let i = 0; i < 2; i += 1) {
-    await $.tool.call({ tool: 'Edit', file_path: 'docs/plans/00_master_checklist.md', old_string: '[ ]', new_string: '[x]' })
+    await runTool($, { tool: 'Edit', file_path: 'docs/plans/00_master_checklist.md', old_string: '[ ]', new_string: '[x]' })
   }
   expect(world.notifies).toEqual([{ text: 'Pie 7 is ready for /box-it-up', title: PIE_TITLE }])
   expect(piesReady(parseChecklist(before), parseChecklist(after))).toEqual([7])

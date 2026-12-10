@@ -20,7 +20,7 @@ import {
   tierAllowed,
   unattendedFrom,
 } from './policy.ts'
-import { CWD, HEAD, LEDGER, activeAt52, bashResult, engineLoops, ledgerLine, ledgerText, rowsOf, stage, warnsOf } from './testing.tsx'
+import { CWD, HEAD, LEDGER, activeAt52, bashResult, engineLoops, ledgerLine, ledgerText, rowsOf, stage, warnsOf, runTool } from './testing.tsx'
 
 const CONFIG = `${CWD}/bytheslice.config.json`
 
@@ -334,7 +334,7 @@ test("the project's requireTester always asks a tester pass of an infrastructure
   world.files[LEDGER] = ledgerText([ledgerLine(1, 'verdict', '5.1', { gate: 'slice-verifier', overall: 'pass', fix_targets: [], head: HEAD })])
   on('tool.call', () => ({ result: {} }))
   await start($)
-  await $.tool.call({
+  await runTool($, {
     tool: 'Edit',
     file_path: 'docs/plans/00_master_checklist.md',
     old_string: '### Slice 5.1 - Pass pane and band [ ]',
@@ -348,7 +348,7 @@ test('checks turned off in the config raise nothing', async ($, on) => {
   const { world, start } = stage(on, { checklist: CHECKLIST_FIXTURE, files: { [CONFIG]: off }, branch: 'main' })
   on('tool.call', () => bashResult())
   await start($)
-  await $.tool.call({ tool: 'Bash', command: 'git commit -m x' })
+  await runTool($, { tool: 'Bash', command: 'git commit -m x' })
   expect(warnsOf(world)).toEqual([])
 })
 
@@ -356,8 +356,8 @@ test('a report writes one warn row and one toast, and the same key repeats only 
   const { world, clock, start } = stage(on, { checklist: CHECKLIST_FIXTURE, branch: 'main' })
   on('tool.call', () => bashResult())
   await start($)
-  const first = await $.tool.call({ tool: 'Bash', command: 'git commit -m one' })
-  const again = await $.tool.call({ tool: 'Bash', command: 'git commit -m two' })
+  const first = await runTool($, { tool: 'Bash', command: 'git commit -m one' })
+  const again = await runTool($, { tool: 'Bash', command: 'git commit -m two' })
   expect(first.context?.[0]).toContain('The Pass warning (commit-on-main): A git commit ran while this session is on main')
   expect(again.context).toBeUndefined()
   expect(warnsOf(world)).toEqual([['commit-on-main', null]])
@@ -368,7 +368,7 @@ test('a report writes one warn row and one toast, and the same key repeats only 
   expect(world.toasts).toHaveLength(1)
   expect(world.toasts[0]?.startsWith('Pass commit-on-main: A git commit ran')).toBe(true)
   await clock.advance(61000)
-  await $.tool.call({ tool: 'Bash', command: 'git commit -m three' })
+  await runTool($, { tool: 'Bash', command: 'git commit -m three' })
   expect(warnsOf(world)).toHaveLength(2)
 })
 
@@ -381,8 +381,8 @@ test('HEAD, branch and the active skill follow the session, as the checks read t
   await start($)
   // HEAD: the verifier passed at the commit made in this session, so the flip is silent.
   world.head = next
-  await $.tool.call({ tool: 'Bash', command: 'git commit -m "feat(pie-5): 5.2 task 1 x"' })
-  await $.tool.call({
+  await runTool($, { tool: 'Bash', command: 'git commit -m "feat(pie-5): 5.2 task 1 x"' })
+  await runTool($, {
     tool: 'Edit',
     file_path: 'docs/plans/00_master_checklist.md',
     old_string: '### Slice 5.2 - Ledger and status tool [ ]',
@@ -391,12 +391,12 @@ test('HEAD, branch and the active skill follow the session, as the checks read t
   expect(warnsOf(world)).toEqual([])
   // Branch: a switch to main is read again, so the next commit there warns.
   world.branch = 'main'
-  await $.tool.call({ tool: 'Bash', command: 'git switch main' })
-  await $.tool.call({ tool: 'Bash', command: 'git commit -m y' })
+  await runTool($, { tool: 'Bash', command: 'git switch main' })
+  await runTool($, { tool: 'Bash', command: 'git commit -m y' })
   expect(warnsOf(world)).toEqual([['commit-on-main', null]])
   // Skill: sell-slice makes a plan write warn; a skill of another plugin leaves it so.
   await $.skill.prompt({ skill: 'bytheslice:sell-slice', text: 'sell', frontmatter: {}, source: 'plugin' })
   await $.skill.prompt({ skill: 'commit', text: 'not ours', frontmatter: {}, source: 'built-in' })
-  await $.tool.call({ tool: 'Write', file_path: '/repo/docs/plans/stage_53_pass_checks.md', content: 'x' })
+  await runTool($, { tool: 'Write', file_path: '/repo/docs/plans/stage_53_pass_checks.md', content: 'x' })
   expect(warnsOf(world).map(([code]) => code)).toEqual(['commit-on-main', 'plan-write-during-bake'])
 })

@@ -24,6 +24,7 @@ import {
   stage,
   typed,
   warnsOf,
+  runTool,
 } from './testing.tsx'
 import type { World } from './testing.tsx'
 
@@ -54,7 +55,7 @@ const SEEDS: Seed[] = [
     code: 'checkbox-without-verdict',
     act: async $ =>
       completedCall(
-        await $.tool.call({
+        await runTool($, {
           tool: 'Edit',
           file_path: CHECKLIST,
           old_string: '### Slice 5.1 - Pass pane and band [ ]',
@@ -89,7 +90,7 @@ const SEEDS: Seed[] = [
   {
     code: 'commit-on-main',
     init: { branch: 'main' },
-    act: async $ => completedCall(await $.tool.call({ tool: 'Bash', command: 'git commit -m x' })),
+    act: async $ => completedCall(await runTool($, { tool: 'Bash', command: 'git commit -m x' })),
   },
   {
     code: 'push-slice-done-unverified',
@@ -97,13 +98,13 @@ const SEEDS: Seed[] = [
     before: world => {
       world.files[LEDGER] = ledgerText([ledgerLine(1, 'commit', '5.1', { sha: HEAD, branch: 'pie-5-the-pass' })])
     },
-    act: async $ => completedCall(await $.tool.call({ tool: 'Bash', command: 'git push' })),
+    act: async $ => completedCall(await runTool($, { tool: 'Bash', command: 'git push' })),
   },
   {
     code: 'plan-write-during-bake',
     act: async $ => {
       await $.skill.prompt({ skill: 'bytheslice:sell-slice', text: 'sell', frontmatter: {}, source: 'plugin' })
-      return completedCall(await $.tool.call({ tool: 'Write', file_path: '/repo/docs/plans/stage_53_pass_checks.md', content: '# plan' }))
+      return completedCall(await runTool($, { tool: 'Write', file_path: '/repo/docs/plans/stage_53_pass_checks.md', content: '# plan' }))
     },
   },
   {
@@ -113,7 +114,7 @@ const SEEDS: Seed[] = [
       world.files[LEDGER] = ledgerText([ledgerLine(1, 'verdict', '7.1', { gate: 'slice-verifier', overall: 'pass', fix_targets: [], head: HEAD })])
     },
     act: async $ =>
-      completedCall(await $.tool.call({ tool: 'Edit', file_path: CHECKLIST, old_string: '### Slice 7.1 - Order screen [ ]', new_string: '### Slice 7.1 - Order screen [x]' })),
+      completedCall(await runTool($, { tool: 'Edit', file_path: CHECKLIST, old_string: '### Slice 7.1 - Order screen [ ]', new_string: '### Slice 7.1 - Order screen [x]' })),
   },
 ]
 
@@ -144,8 +145,8 @@ test('the pane lists the latest warnings with code, slice and age, on terminal a
     expect(quiet?.props.dimColor).toBe(true)
     await ui.unmount()
   }
-  await $.tool.call({ tool: 'Bash', command: 'git commit -m x' })
-  await $.tool.call({ tool: 'Edit', file_path: CHECKLIST, old_string: '### Slice 5.1 - Pass pane and band [ ]', new_string: '### Slice 5.1 - Pass pane and band [x]' })
+  await runTool($, { tool: 'Bash', command: 'git commit -m x' })
+  await runTool($, { tool: 'Edit', file_path: CHECKLIST, old_string: '### Slice 5.1 - Pass pane and band [ ]', new_string: '### Slice 5.1 - Pass pane and band [x]' })
   await clock.advance(125000)
   expect(warnsOf(world)).toHaveLength(2)
   for (const surface of SURFACES) {
@@ -163,7 +164,7 @@ test('pass checks prints the same warnings as text, and says so when there are n
   on('tool.call', () => bashResult())
   await start($, 'terminal', false)
   expect((await $.command.run(typed('checks'))).text).toBe('Pass checks: no warnings in the ledger. Every check warns; nothing is ever blocked.')
-  await $.tool.call({ tool: 'Bash', command: 'git commit -m x' })
+  await runTool($, { tool: 'Bash', command: 'git commit -m x' })
   const text = (await $.command.run(typed('checks'))).text ?? ''
   expect(text.split('\n')).toEqual([
     'Pass checks: the latest 1 warning, newest first. Nothing was blocked.',
@@ -184,7 +185,7 @@ test('the band takes the warning style for five minutes after a finding, then le
     return line
   }
   for (const surface of SURFACES) expect((await draw(surface))?.props.color).toBeUndefined()
-  await $.tool.call({ tool: 'Bash', command: 'git commit -m x' })
+  await runTool($, { tool: 'Bash', command: 'git commit -m x' })
   for (const surface of SURFACES) {
     const line = await draw(surface)
     expect(line?.text).toBe('Pie 5 · Slice 5.1 queued · warn commit-on-main')

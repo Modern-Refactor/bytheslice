@@ -7,7 +7,7 @@ import { branchPie, fixKind, fixSpawnOf, judgeCommitOnMain, judgeFixCap } from '
 import { parseChecklist } from './checklist.ts'
 import { CHECKLIST_FIXTURE } from './fixtures/checklist.fixture.ts'
 import { projectLedger } from './ledger-projection.ts'
-import { ACTIVITY, CWD, HEAD, LEDGER, activityLine, bashResult, endTurn, engineLoops, ledgerLine, ledgerText, rowsOf, spawn, stage, status, warnsOf } from './testing.tsx'
+import { ACTIVITY, CWD, HEAD, LEDGER, activityLine, bashResult, endTurn, engineLoops, ledgerLine, ledgerText, rowsOf, spawn, stage, status, warnsOf, runTool } from './testing.tsx'
 
 const fixStart = (aid: string, slice = '5.1', t = 10, label?: string) =>
   activityLine({ t, sid: 's', ev: 'SubagentStart', agent: 'bytheslice:fix-attempter', aid, pie: 5, slice, ...(label ? { label } : {}) })
@@ -169,7 +169,7 @@ test('a commit on a feature branch is silent', async ($, on) => {
   const { world, start } = stage(on, { checklist: CHECKLIST_FIXTURE })
   on('tool.call', () => bashResult())
   await start($)
-  const ran = await $.tool.call({ tool: 'Bash', command: 'git commit -m "feat(pie-5): 5.3 task 3 x"' })
+  const ran = await runTool($, { tool: 'Bash', command: 'git commit -m "feat(pie-5): 5.3 task 3 x"' })
   expect(ran.context).toBeUndefined()
   expect(warnsOf(world)).toEqual([])
 })
@@ -179,7 +179,7 @@ test('a commit on main warns and the Bash result still returns', async ($, on) =
   const answer = bashResult({ commit: { sha: 'feedfacecafe1234', kind: 'committed', branch: 'main' } })
   on('tool.call', () => answer)
   await start($)
-  const ran = await $.tool.call({ tool: 'Bash', command: 'git add -A && git commit -m x' })
+  const ran = await runTool($, { tool: 'Bash', command: 'git add -A && git commit -m x' })
   expect(ran.deny).toBeUndefined()
   expect(ran.result).toEqual(answer.result)
   expect(ran.context?.[0]).toBe(
@@ -192,7 +192,7 @@ test('a push on master warns; a command that changes directory first says it is 
   const { world, start } = stage(on, { checklist: CHECKLIST_FIXTURE, branch: 'master' })
   on('tool.call', () => bashResult())
   await start($)
-  const ran = await $.tool.call({ tool: 'Bash', command: 'cd ../other && git push' })
+  const ran = await runTool($, { tool: 'Bash', command: 'cd ../other && git push' })
   expect(ran.context?.[0]).toContain('A git push ran while this session is on master')
   expect(ran.context?.[0]).toContain('Best effort')
   expect(warnsOf(world)).toEqual([['commit-on-main', null]])
